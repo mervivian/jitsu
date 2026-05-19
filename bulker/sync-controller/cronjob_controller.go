@@ -38,7 +38,7 @@ const (
 	// + `PodsServiceAccount` won't capture (init-container command paths,
 	// volume layout, env scaffolding). Forces a one-shot re-patch of every
 	// reconciled CronJob on the next reconcile after upgrade.
-	cronTemplateRevision = 3
+	cronTemplateRevision = 4
 )
 
 // k8sName converts a sync ID into an RFC 1123 subdomain segment safe for use
@@ -449,36 +449,31 @@ func (c *CronJobController) buildCronPodTemplate(entry *SyncEntry) v1.PodTemplat
 		{Name: "DB_LOG_LEVEL", Value: c.config.DBLogLevel},
 	}
 
+	// admission: combined gate that runs quota-check then lease-acquire in
+	// a single init container (sidecar subcommand `admission`). Saves one
+	// container start vs. running them separately, and we want them
+	// adjacent anyway — failing either should abort the pod before any
+	// heavier init runs (oauth-refresh / discover).
+	//
+	// quota-check is skipped at runtime when CONSOLE_URL/CONSOLE_TOKEN are
+	// unset (see runQuotaCheck in sidecar/quota_check.go), so it's safe to
+	// always wire the env even if the deployment hasn't been configured for
+	// it yet.
+	admissionEnv := append([]v1.EnvVar{}, baseEnv...)
+	admissionEnv = append(admissionEnv,
+		v1.EnvVar{Name: "CONSOLE_URL", Value: c.config.ConsoleURL},
+		v1.EnvVar{Name: "CONSOLE_TOKEN", Value: c.config.ConsoleToken},
+		v1.EnvVar{Name: "TASK_ID", ValueFrom: &v1.EnvVarSource{FieldRef: &v1.ObjectFieldSelector{FieldPath: "metadata.name"}}},
+		v1.EnvVar{Name: "STARTED_BY", Value: `{"trigger":"scheduled"}`},
+	)
 	initContainers := []v1.Container{
 		{
-			Name:      "lease-acquire",
+			Name:      "admission",
 			Image:     c.config.SidecarImage,
-			Command:   []string{"/app/sidecar", "lease-acquire"},
-			Env:       baseEnv,
+			Command:   []string{"/app/sidecar", "admission"},
+			Env:       admissionEnv,
 			Resources: smallResources(),
 		},
-	}
-
-	// quota-check: admission gate against EE billing — runs right after we
-	// hold the lease so we don't spend any pod minutes on a sync the
-	// workspace can't afford. Calls back into console (which signs the EE
-	// JWT) so we never need to distribute the EE private key into pods.
-	// Fail-open on transport errors (see sidecar/quota_check.go).
-	if c.config.ConsoleURL != "" && c.config.ConsoleToken != "" {
-		quotaEnv := append([]v1.EnvVar{}, baseEnv...)
-		quotaEnv = append(quotaEnv,
-			v1.EnvVar{Name: "CONSOLE_URL", Value: c.config.ConsoleURL},
-			v1.EnvVar{Name: "CONSOLE_TOKEN", Value: c.config.ConsoleToken},
-			v1.EnvVar{Name: "TASK_ID", ValueFrom: &v1.EnvVarSource{FieldRef: &v1.ObjectFieldSelector{FieldPath: "metadata.name"}}},
-			v1.EnvVar{Name: "STARTED_BY", Value: `{"trigger":"scheduled"}`},
-		)
-		initContainers = append(initContainers, v1.Container{
-			Name:      "quota-check",
-			Image:     c.config.SidecarImage,
-			Command:   []string{"/app/sidecar", "quota-check"},
-			Env:       quotaEnv,
-			Resources: smallResources(),
-		})
 	}
 
 	// oauth-refresh: always runs. Reads /config/serviceConfig.json (the

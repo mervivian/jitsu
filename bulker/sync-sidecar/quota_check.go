@@ -11,9 +11,24 @@ import (
 	"github.com/jitsucom/bulker/jitsubase/logging"
 )
 
+// runAdmission runs both admission gates back-to-back in a single process so
+// they live in one init container instead of two. Order is quota-check then
+// lease-acquire: if the workspace is out of quota we don't want to acquire a
+// lease for a sync that won't run; if the lease is already held we still
+// want the quota-check to have happened (cheap network call) for parity
+// with concurrent fires.
+//
+// Each helper handles its own os.Exit on terminal outcomes, so the success
+// path of runAdmission ends when runLeaseAcquire exits 0.
+func runAdmission() {
+	runQuotaCheck()
+	runLeaseAcquire()
+}
+
 // quota-check subcommand. Run as init container in the autonomous sync Pod
-// template right after lease-acquire; fails the pod fast (before any heavy
-// init runs) when the workspace's sync quota is exhausted.
+// template; fails the pod fast (before any heavy init runs) when the
+// workspace's sync quota is exhausted. Composed into `admission` together
+// with lease-acquire.
 //
 // Calls the console's /api/admin/sync-quota-check endpoint, which signs an
 // EE JWT and forwards the check to the billing service. We do NOT distribute
