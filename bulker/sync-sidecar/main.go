@@ -89,6 +89,9 @@ func main() {
 		case "lease-acquire":
 			runLeaseAcquire()
 			return
+		case "quota-check":
+			runQuotaCheck()
+			return
 		case "oauth-refresh":
 			runOAuthRefresh()
 			return

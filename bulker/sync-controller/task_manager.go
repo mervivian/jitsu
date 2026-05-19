@@ -242,16 +242,30 @@ func (t *TaskManager) runReadTask(st *TaskStatus) {
 }
 
 func (t *TaskManager) listenTaskStatus() {
-	ticker := time.NewTicker(15 * time.Minute)
-	defer ticker.Stop()
+	staleTicker := time.NewTicker(15 * time.Minute)
+	defer staleTicker.Stop()
+	// Hourly retention sweep — replaces the per-request cleanup that used
+	// to fire on every /sources/run hit in console (cleanupTasksLogs in
+	// webapps/console/lib/server/sync.ts). With the autonomous CronJob path
+	// most syncs no longer touch that endpoint, so retention has to be
+	// driven from here instead.
+	cleanupTicker := time.NewTicker(time.Hour)
+	defer cleanupTicker.Stop()
 	for {
 		select {
 		case <-t.closeCh:
 			return
-		case <-ticker.C:
+		case <-staleTicker.C:
 			err := db.CloseStaleTasks(t.dbpool, time.Now().Add(-time.Hour))
 			if err != nil {
 				t.Errorf("Unable to close stale tasks: %v", err)
+			}
+		case <-cleanupTicker.C:
+			deleted, err := db.CleanupTaskLogs(t.dbpool, 3000, 60*24*time.Hour)
+			if err != nil {
+				t.Errorf("source_task retention sweep failed: %v", err)
+			} else if deleted > 0 {
+				t.Infof("source_task retention sweep: deleted %d row(s)", deleted)
 			}
 		case st := <-t.jobRunner.TaskStatusChannel():
 			var err error

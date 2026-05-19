@@ -38,7 +38,7 @@ const (
 	// + `PodsServiceAccount` won't capture (init-container command paths,
 	// volume layout, env scaffolding). Forces a one-shot re-patch of every
 	// reconciled CronJob on the next reconcile after upgrade.
-	cronTemplateRevision = 2
+	cronTemplateRevision = 3
 )
 
 // k8sName converts a sync ID into an RFC 1123 subdomain segment safe for use
@@ -457,6 +457,28 @@ func (c *CronJobController) buildCronPodTemplate(entry *SyncEntry) v1.PodTemplat
 			Env:       baseEnv,
 			Resources: smallResources(),
 		},
+	}
+
+	// quota-check: admission gate against EE billing — runs right after we
+	// hold the lease so we don't spend any pod minutes on a sync the
+	// workspace can't afford. Calls back into console (which signs the EE
+	// JWT) so we never need to distribute the EE private key into pods.
+	// Fail-open on transport errors (see sidecar/quota_check.go).
+	if c.config.ConsoleURL != "" && c.config.ConsoleToken != "" {
+		quotaEnv := append([]v1.EnvVar{}, baseEnv...)
+		quotaEnv = append(quotaEnv,
+			v1.EnvVar{Name: "CONSOLE_URL", Value: c.config.ConsoleURL},
+			v1.EnvVar{Name: "CONSOLE_TOKEN", Value: c.config.ConsoleToken},
+			v1.EnvVar{Name: "TASK_ID", ValueFrom: &v1.EnvVarSource{FieldRef: &v1.ObjectFieldSelector{FieldPath: "metadata.name"}}},
+			v1.EnvVar{Name: "STARTED_BY", Value: `{"trigger":"scheduled"}`},
+		)
+		initContainers = append(initContainers, v1.Container{
+			Name:      "quota-check",
+			Image:     c.config.SidecarImage,
+			Command:   []string{"/app/sidecar", "quota-check"},
+			Env:       quotaEnv,
+			Resources: smallResources(),
+		})
 	}
 
 	// oauth-refresh: always runs. Reads /config/serviceConfig.json (the
