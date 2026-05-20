@@ -473,8 +473,15 @@ func (c *CronJobController) buildCronPodTemplate(entry *SyncEntry) v1.PodTemplat
 			Command:   []string{"/app/sidecar", "admission"},
 			Env:       admissionEnv,
 			Resources: smallResources(),
-		},
+		})
 	}
+	initContainers = append(initContainers, v1.Container{
+		Name:      "lease-acquire",
+		Image:     c.config.SidecarImage,
+		Command:   []string{"/app/sidecar", "lease-acquire"},
+		Env:       baseEnv,
+		Resources: smallResources(),
+	})
 
 	// oauth-refresh: always runs. Reads /config/serviceConfig.json (the
 	// Jitsu wrapper), unwraps `credentials` and writes the airbyte config to
@@ -679,7 +686,7 @@ func sidecarResources() v1.ResourceRequirements {
 func smallResources() v1.ResourceRequirements {
 	return v1.ResourceRequirements{
 		Limits: v1.ResourceList{
-			v1.ResourceCPU:    *resource.NewMilliQuantity(int64(200), resource.DecimalSI),
+			v1.ResourceCPU:    *resource.NewMilliQuantity(int64(20), resource.DecimalSI),
 			v1.ResourceMemory: *resource.NewQuantity(int64(math.Pow(2, 28)), resource.BinarySI), // 256Mi
 		},
 	}
