@@ -65,7 +65,9 @@ export default createRoute()
       log
         .atWarn()
         .log(
-          `quota check failed for sync=${query.syncId} workspace=${query.workspaceId} task=${query.taskId ?? "-"}: ${result.error}`
+          `quota check failed for sync=${query.syncId} workspace=${query.workspaceId} task=${query.taskId ?? "-"}: ${
+            result.error
+          }`
         );
       res.status(403).send(result);
       return;
