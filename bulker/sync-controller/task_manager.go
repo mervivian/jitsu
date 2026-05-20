@@ -261,7 +261,7 @@ func (t *TaskManager) listenTaskStatus() {
 				t.Errorf("Unable to close stale tasks: %v", err)
 			}
 		case <-cleanupTicker.C:
-			deleted, err := db.CleanupTaskLogs(t.dbpool, 3000, 60*24*time.Hour)
+			deleted, err := db.CleanupTaskLogs(t.dbpool, t.config.TaskLogKeepPerSync, time.Duration(t.config.TaskLogMaxAgeDays)*24*time.Hour)
 			if err != nil {
 				t.Errorf("source_task retention sweep failed: %v", err)
 			} else if deleted > 0 {

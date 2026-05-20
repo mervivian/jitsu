@@ -81,8 +81,14 @@ cutoffs AS (
 DELETE FROM source_task t
 USING cutoffs c
 WHERE t.sync_id    = c.sync_id
+  -- Skip syncs that have <= keepPerSync rows total. The (rn = $1 + 1)
+  -- row doesn't exist for them, so MAX returns NULL. Legacy semantics
+  -- (OFFSET keepPerSync LIMIT 1 returning no row → NULL cutoff →
+  -- comparison evaluates FALSE) kept all their rows regardless of age;
+  -- preserve that here by short-circuiting before GREATEST sees NULL.
+  AND c.nth_started_at IS NOT NULL
   AND t.started_at < GREATEST(
-      COALESCE(c.nth_started_at, '-infinity'::timestamptz),
+      c.nth_started_at,
       now() - make_interval(secs => $2)
   )`
 )

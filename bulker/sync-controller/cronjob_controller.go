@@ -38,7 +38,7 @@ const (
 	// + `PodsServiceAccount` won't capture (init-container command paths,
 	// volume layout, env scaffolding). Forces a one-shot re-patch of every
 	// reconciled CronJob on the next reconcile after upgrade.
-	cronTemplateRevision = 4
+	cronTemplateRevision = 5
 )
 
 // k8sName converts a sync ID into an RFC 1123 subdomain segment safe for use
@@ -449,20 +449,24 @@ func (c *CronJobController) buildCronPodTemplate(entry *SyncEntry) v1.PodTemplat
 		{Name: "DB_LOG_LEVEL", Value: c.config.DBLogLevel},
 	}
 
-	// admission: combined gate that runs quota-check then lease-acquire in
-	// a single init container (sidecar subcommand `admission`). Saves one
-	// container start vs. running them separately, and we want them
+	// admission: combined gate that runs jitter → quota-check → lease-acquire
+	// in a single init container (sidecar subcommand `admission`). Saves
+	// container starts vs. running them separately, and we want them
 	// adjacent anyway — failing either should abort the pod before any
-	// heavier init runs (oauth-refresh / discover).
+	// heavier init runs (oauth-refresh / discover). Jitter intentionally
+	// goes first so the sub-minute spread also benefits the downstream
+	// (console quota endpoint, k8s leases API) — not just the source.
 	//
 	// quota-check is skipped at runtime when CONSOLE_URL/CONSOLE_TOKEN are
 	// unset (see runQuotaCheck in sidecar/quota_check.go), so it's safe to
-	// always wire the env even if the deployment hasn't been configured for
-	// it yet.
+	// always wire the env even if the deployment hasn't been configured
+	// for it yet. JITTER_MAX_SECONDS likewise has a sane in-process default
+	// (60s) when unset.
 	admissionEnv := append([]v1.EnvVar{}, baseEnv...)
 	admissionEnv = append(admissionEnv,
 		v1.EnvVar{Name: "CONSOLE_URL", Value: c.config.ConsoleURL},
 		v1.EnvVar{Name: "CONSOLE_TOKEN", Value: c.config.ConsoleToken},
+		v1.EnvVar{Name: "JITTER_MAX_SECONDS", Value: strconv.Itoa(int(c.config.JitterMaxSeconds))},
 		v1.EnvVar{Name: "TASK_ID", ValueFrom: &v1.EnvVarSource{FieldRef: &v1.ObjectFieldSelector{FieldPath: "metadata.name"}}},
 		v1.EnvVar{Name: "STARTED_BY", Value: `{"trigger":"scheduled"}`},
 	)
@@ -473,15 +477,8 @@ func (c *CronJobController) buildCronPodTemplate(entry *SyncEntry) v1.PodTemplat
 			Command:   []string{"/app/sidecar", "admission"},
 			Env:       admissionEnv,
 			Resources: smallResources(),
-		})
+		},
 	}
-	initContainers = append(initContainers, v1.Container{
-		Name:      "lease-acquire",
-		Image:     c.config.SidecarImage,
-		Command:   []string{"/app/sidecar", "lease-acquire"},
-		Env:       baseEnv,
-		Resources: smallResources(),
-	})
 
 	// oauth-refresh: always runs. Reads /config/serviceConfig.json (the
 	// Jitsu wrapper), unwraps `credentials` and writes the airbyte config to

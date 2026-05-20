@@ -5,24 +5,69 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jitsucom/bulker/jitsubase/logging"
+	"github.com/jitsucom/bulker/jitsubase/utils"
 )
 
-// runAdmission runs both admission gates back-to-back in a single process so
-// they live in one init container instead of two. Order is quota-check then
-// lease-acquire: if the workspace is out of quota we don't want to acquire a
-// lease for a sync that won't run; if the lease is already held we still
-// want the quota-check to have happened (cheap network call) for parity
-// with concurrent fires.
+// defaultJitterMaxSeconds is used when JITTER_MAX_SECONDS is unset or
+// invalid. CronJob schedules are minute-resolution, so 60s spreads any set
+// of syncs sharing the same schedule deterministically across the minute
+// they would otherwise all fire on. Set the env to 0 to disable.
+const defaultJitterMaxSeconds = 60
+
+// runAdmission runs the per-fire admission gates back-to-back in a single
+// process so they live in one init container instead of three:
+//
+//  1. Jitter — sub-minute deterministic spread (hash(SYNC_ID) % JITTER_MAX_SECONDS),
+//     so syncs sharing the same schedule don't slam the downstream
+//     (console, Nango, DB) at the same instant. Same intent as the legacy
+//     job_runner.CreateJob delay, baked into the autonomous init chain.
+//  2. quota-check — fails the pod fast when the workspace's sync quota
+//     is exhausted; cheap HTTP call.
+//  3. lease-acquire — fails the pod if another instance of this sync is
+//     already running (Lease CR held).
 //
 // Each helper handles its own os.Exit on terminal outcomes, so the success
 // path of runAdmission ends when runLeaseAcquire exits 0.
 func runAdmission() {
+	runJitter()
 	runQuotaCheck()
 	runLeaseAcquire()
+}
+
+// runJitter sleeps for hash(SYNC_ID) % JITTER_MAX_SECONDS seconds.
+// Deterministic per sync (same sleep every fire), so consecutive runs of
+// the same sync stay in the same time slot. Disabled when JITTER_MAX_SECONDS
+// is 0; falls back to defaultJitterMaxSeconds when unset or invalid.
+func runJitter() {
+	maxJitter := defaultJitterMaxSeconds
+	if raw := os.Getenv("JITTER_MAX_SECONDS"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			maxJitter = v
+		} else {
+			logging.Warnf("[jitter] invalid JITTER_MAX_SECONDS=%q, using default %d", raw, defaultJitterMaxSeconds)
+		}
+	}
+	if maxJitter == 0 {
+		return
+	}
+	syncID := os.Getenv("SYNC_ID")
+	if syncID == "" {
+		// Without SYNC_ID the spread isn't deterministic, but the whole
+		// point is to spread — fall back to a fixed-by-pod-name hash so
+		// pods sharing a schedule still don't collide.
+		syncID = os.Getenv("POD_NAME")
+	}
+	if syncID == "" {
+		return
+	}
+	sleepSec := int(utils.HashStringInt(syncID)) % maxJitter
+	logging.Infof("[jitter] sleeping %ds (max=%d, syncId=%s)", sleepSec, maxJitter, syncID)
+	time.Sleep(time.Duration(sleepSec) * time.Second)
 }
 
 // quota-check subcommand. Run as init container in the autonomous sync Pod
