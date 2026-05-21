@@ -350,13 +350,6 @@ func (c *CronJobController) buildCronJob(entry *SyncEntry) *batchv1.CronJob {
 		ActiveDeadlineSeconds: ptr.To(int64(c.config.JobActiveDeadlineSeconds)),
 		Template:              c.buildCronPodTemplate(entry),
 	}
-	// TTL is a max-age ceiling for finished Jobs (deletes Job + cascades to
-	// Pods). 0 means "not set" — omit the field so k8s falls back to no
-	// time-based GC, and history-limit GC stays the only path. See config
-	// comment for why this never extends retention past the history limit.
-	if c.config.JobTTLSecondsAfterFinished > 0 {
-		jobSpec.TTLSecondsAfterFinished = ptr.To(c.config.JobTTLSecondsAfterFinished)
-	}
 
 	return &batchv1.CronJob{
 		TypeMeta: metav1.TypeMeta{Kind: "CronJob", APIVersion: "batch/v1"},
