@@ -61,6 +61,17 @@ type Config struct {
 	// the next CronJob fire happens normally on the next schedule tick.
 	JobActiveDeadlineSeconds int32 `mapstructure:"JOB_ACTIVE_DEADLINE_SECONDS" default:"1800"`
 	JobBackoffLimit          int32 `mapstructure:"JOB_BACKOFF_LIMIT" default:"0"`
+	// JobTTLSecondsAfterFinished sets Job.Spec.TTLSecondsAfterFinished on
+	// every reconciled Job. It's a *ceiling* on how long a finished Job
+	// (and its Pods) stays in the API: after this many seconds past
+	// Complete/Failed, the k8s TTL-after-finished controller deletes the
+	// Job and cascades to its Pods. It cannot extend retention past what
+	// successfulJobsHistoryLimit / failedJobsHistoryLimit would keep —
+	// for that, raise the history limits. Useful for orphan cleanup
+	// (parent CronJob deleted) and for low-frequency syncs that don't
+	// naturally cycle out via the history limit. 0 = disabled
+	// (field omitted from the Job spec; no time-based GC).
+	JobTTLSecondsAfterFinished int32 `mapstructure:"JOB_TTL_SECONDS_AFTER_FINISHED" default:"0"`
 
 	// JitterMaxSeconds caps the deterministic sub-minute sleep at the start
 	// of the autonomous sync admission init. Set to 0 to disable jitter

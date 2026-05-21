@@ -38,7 +38,7 @@ const (
 	// + `PodsServiceAccount` won't capture (init-container command paths,
 	// volume layout, env scaffolding). Forces a one-shot re-patch of every
 	// reconciled CronJob on the next reconcile after upgrade.
-	cronTemplateRevision = 5
+	cronTemplateRevision = 6
 )
 
 // k8sName converts a sync ID into an RFC 1123 subdomain segment safe for use
@@ -342,13 +342,20 @@ func (c *CronJobController) upsertSecret(entry *SyncEntry) error {
 // buildCronPodTemplate so reconcile + tests can construct one declaratively.
 func (c *CronJobController) buildCronJob(entry *SyncEntry) *batchv1.CronJob {
 	startingDeadlineSeconds := int64(60) // skip a missed schedule rather than back-stack it
-	successHistory := int32(1)
+	successHistory := int32(2)           // keep last + previous so operators can compare runs in the GKE UI
 	failureHistory := int32(3)
 
 	jobSpec := batchv1.JobSpec{
 		BackoffLimit:          ptr.To(c.config.JobBackoffLimit),
 		ActiveDeadlineSeconds: ptr.To(int64(c.config.JobActiveDeadlineSeconds)),
 		Template:              c.buildCronPodTemplate(entry),
+	}
+	// TTL is a max-age ceiling for finished Jobs (deletes Job + cascades to
+	// Pods). 0 means "not set" — omit the field so k8s falls back to no
+	// time-based GC, and history-limit GC stays the only path. See config
+	// comment for why this never extends retention past the history limit.
+	if c.config.JobTTLSecondsAfterFinished > 0 {
+		jobSpec.TTLSecondsAfterFinished = ptr.To(c.config.JobTTLSecondsAfterFinished)
 	}
 
 	return &batchv1.CronJob{
