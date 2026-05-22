@@ -200,7 +200,6 @@ export async function scheduleSync({
   fullSync,
   ignoreRunning,
   skipRefresh,
-  nodelay,
   taskId,
 }: {
   workspaceId: string;
@@ -211,7 +210,6 @@ export async function scheduleSync({
   fullSync?: boolean;
   ignoreRunning?: boolean;
   skipRefresh?: boolean;
-  nodelay?: boolean;
   taskId?: string;
 }): Promise<ScheduleSyncResult> {
   const syncAuthKey = serverEnv.SYNCCTL_AUTH_KEY ?? "";
@@ -232,7 +230,7 @@ export async function scheduleSync({
       .log(
         `scheduleSync entry: syncId=${
           typeof syncIdOrModel === "string" ? syncIdOrModel : (syncIdOrModel as any)?.id
-        } workspaceId=${workspaceId} trigger=${trigger} taskId=${taskId} skipRefresh=${!!skipRefresh} fullSync=${!!fullSync} ignoreRunning=${!!ignoreRunning} nodelay=${!!nodelay}`
+        } workspaceId=${workspaceId} trigger=${trigger} taskId=${taskId} skipRefresh=${!!skipRefresh} fullSync=${!!fullSync} ignoreRunning=${!!ignoreRunning}`
       );
     const appBase = getAppEndpoint(req).baseUrl;
     const sync = typeof syncIdOrModel === "string" ? await getSyncById(syncIdOrModel, workspaceId) : syncIdOrModel;
@@ -315,7 +313,6 @@ export async function scheduleSync({
         updatedAt: sync.updatedAt.toISOString(),
         taskId,
         fullSync: fullSync ? "true" : "false",
-        nodelay: nodelay ? "true" : "false",
         startedBy: JSON.stringify(startedBy),
         ...(serverEnv.DEBUG_SYNCS ? { debug: "true" } : {}),
       },

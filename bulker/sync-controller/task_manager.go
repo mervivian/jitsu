@@ -180,7 +180,7 @@ func (t *TaskManager) DiscoverHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "taskId": ts.PodName})
 }
 
-// ReadHandler handles POST /read?syncId=X&updatedAt=T&taskId=Y&fullSync=...&nodelay=...&debug=...
+// ReadHandler handles POST /read?syncId=X&updatedAt=T&taskId=Y&fullSync=...&debug=...
 // No body — all config is sourced from the SyncEntry. Console must pass its
 // known updatedAt so syncctl waits for repo parity before reading config.
 func (t *TaskManager) ReadHandler(c *gin.Context) {
@@ -189,8 +189,8 @@ func (t *TaskManager) ReadHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"ok": false, "error": "missing syncId"})
 		return
 	}
-	t.Infof("ReadHandler: syncId=%s taskId=%s fullSync=%s nodelay=%s startedBy=%s",
-		syncID, c.Query("taskId"), c.Query("fullSync"), c.Query("nodelay"), c.Query("startedBy"))
+	t.Infof("ReadHandler: syncId=%s taskId=%s fullSync=%s startedBy=%s",
+		syncID, c.Query("taskId"), c.Query("fullSync"), c.Query("startedBy"))
 
 	// Admission gate: fail-fast if a Lease is currently held for this sync —
 	// either a cron-spawned Pod is running, or another manual run hasn't
@@ -220,7 +220,6 @@ func (t *TaskManager) ReadHandler(c *gin.Context) {
 		TaskID:      c.Query("taskId"),
 		StartedBy:   c.Query("startedBy"),
 		FullSync:    c.Query("fullSync"),
-		Nodelay:     c.Query("nodelay"),
 		Debug:       c.Query("debug"),
 		Entry:       entry,
 	}

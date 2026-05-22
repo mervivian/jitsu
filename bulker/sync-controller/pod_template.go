@@ -75,7 +75,6 @@ type PodCtx struct {
 	// Per-run overrides forwarded from query string. Empty string means "not
 	// supplied" — the sidecar's env-driven defaults apply.
 	FullSync string
-	Nodelay  string
 	Debug    string
 }
 
@@ -524,7 +523,6 @@ func (c *PodCtx) taskDescriptor() TaskDescriptor {
 		AddMeta:         strconv.FormatBool(opts.AddMeta),
 		Deduplicate:     strconv.FormatBool(opts.DeduplicateFlag()),
 		FullSync:        c.FullSync,
-		Nodelay:         c.Nodelay,
 		Debug:           c.Debug,
 		StartedBy:       c.startedByOrDefault(),
 		StartedAt:       c.startedAtOrNow(),
